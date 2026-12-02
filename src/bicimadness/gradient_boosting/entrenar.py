@@ -1,14 +1,11 @@
-"""Gradient boosting (árboles potenciados) para predecir las salidas de la hora siguiente en cada estación.
+"""Gradient Boosting para predecir las salidas de la hora siguiente.
 
-Mismas entradas, bloques y métricas que rna/entrenar.py (todo lo común está en comun/experimento.py):
-solo cambia el modelo (HistGradientBoostingRegressor de scikit-learn). No necesita estandarizar las entradas.
-Modo global sin id de estación por defecto; --con-id-estacion añade el one-hot.
-Se entrena con todo menos la última semana (--validacion-h) y se elige el número de
-árboles que da menor error en esa semana.
+HistGradientBoostingRegressor, sin escalado de entradas. Se elige el número
+de árboles con la última semana de entrenamiento como validación cronológica.
 
-Uso:  python src/bicimadness/gradient_boosting/entrenar.py
-      python src/bicimadness/gradient_boosting/entrenar.py sel60 --perdida poisson --nombre sel60_poisson
-      python src/bicimadness/gradient_boosting/entrenar.py sel60 --iteraciones 500 --tasa 0.05
+Uso:
+  python src/bicimadness/gradient_boosting/entrenar.py sel60_filtrada
+  python src/bicimadness/gradient_boosting/entrenar.py sel60_filtrada --modo global --ventana 48 --semanas 26 --jobs 2
 """
 import sys
 from pathlib import Path
@@ -19,7 +16,7 @@ import numpy as np  # noqa: E402
 from sklearn.ensemble import HistGradientBoostingRegressor  # noqa: E402
 from sklearn.metrics import mean_poisson_deviance  # noqa: E402
 
-from bicimadness.comun.experimento import argumentos, ejecutar, opciones_validacion, validacion_cronologica  # noqa: E402
+from bicimadness.comun.experimento import argumentos, ejecutar, validacion_cronologica  # noqa: E402
 
 
 class PrimerosArboles:
@@ -54,12 +51,7 @@ def entrenar(X, y, args):
 
 def main():
     p = argumentos(__doc__)
-    p.add_argument("--perdida", choices=["squared_error", "absolute_error", "poisson"], default="squared_error",
-                   help="función de pérdida (por defecto squared_error, la misma que la RNA; poisson es la natural para conteos)")
-    p.add_argument("--iteraciones", type=int, default=300, help="árboles máximos")
-    p.add_argument("--tasa", type=float, default=0.1, help="learning rate")
-    p.add_argument("--profundidad", type=int, default=None, help="profundidad máxima de cada árbol (por defecto sin límite)")
-    opciones_validacion(p)
+    p.set_defaults(perdida="squared_error", iteraciones=300, tasa=0.1, profundidad=None)
     args = p.parse_args()
     ejecutar("gradient_boosting", args, entrenar)
 

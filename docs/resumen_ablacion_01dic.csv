@@ -1,0 +1,5 @@
+configuracion,variables,meteo,mae,rmse,r2,n_estaciones,n_bloques,ruta_ejecucion
+completo,hora+dia_semana+mes+festivo+temperatura+precipitacion,actual,0.9849,1.4083,0.2694,60,29,results/rna/2026-12-01_1624_sel60_filtrada_3
+calendario,hora+dia_semana+mes+festivo,actual,0.9866,1.4094,0.2682,60,29,results/rna/2026-12-01_1605_sel60_filtrada
+meteorologia,temperatura+precipitacion,actual,1.0348,1.4567,0.2289,60,29,results/rna/2026-12-01_1609_sel60_filtrada_1
+ninguna,ninguna,actual,1.0369,1.4601,0.2259,60,29,results/rna/2026-12-01_1615_sel60_filtrada_2

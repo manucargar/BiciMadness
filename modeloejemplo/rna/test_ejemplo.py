@@ -15,6 +15,12 @@ class UltimaObservacion:
         return X[:, 23]
 
 
+class CapturarVariables:
+    def predict(self, X):
+        self.entrada = X.copy()
+        return X[:, 23]
+
+
 class EjemploTest(unittest.TestCase):
     def test_wape_y_ceros(self):
         self.assertAlmostEqual(wape([2, 4], [1, 5]), 100 / 3)
@@ -55,6 +61,26 @@ class EjemploTest(unittest.TestCase):
             self.assertEqual(resumen["mae_referencia"], 24.0)
             with self.assertRaises(ValueError):
                 predecir(artefacto, datos, self.fechas[23], self.fechas[25], Path(d))
+
+    def test_pronostico_manual_sustituye_solo_meteorologia_objetivo(self):
+        modelo = CapturarVariables()
+        cal = np.zeros((80, 3), dtype=np.float32)
+        cal[30] = [1, 4.8, 0]
+        datos = ({"43": np.arange(80, dtype=np.float32)}, self.fechas, cal)
+        artefacto = {"modelo": modelo, "estaciones": ["43"],
+                    "fin_entrenamiento_exclusivo": self.fechas[24].isoformat()}
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            resumen = predecir(artefacto, datos, self.fechas[30], self.fechas[31], Path(d), (8, 2))
+            self.assertEqual(modelo.entrada[0, -3:].tolist(), [1, 8, 2])
+            self.assertAlmostEqual(float(cal[30, 1]), 4.8, places=5)
+            self.assertEqual(float(cal[30, 2]), 0)
+            self.assertAlmostEqual(resumen["temperatura_observada"], 4.8, places=5)
+            self.assertEqual(resumen["temperatura_pronosticada"], 8)
+            for pronostico in ((8, -1), (float("nan"), 0)):
+                with self.assertRaises(ValueError):
+                    predecir(artefacto, datos, self.fechas[30], self.fechas[31], Path(d), pronostico)
+            with self.assertRaises(ValueError):
+                predecir(artefacto, datos, self.fechas[30], self.fechas[32], Path(d), (8, 2))
 
 
 if __name__ == "__main__":

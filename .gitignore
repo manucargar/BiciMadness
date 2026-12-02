@@ -1,9 +1,14 @@
 # entorno y editor
 .venv/
 .idea/
+.pycharm/
 .claude/
 __pycache__/
 .DS_Store
+docs/.Rhistory
+
+# Paquetes locales de entrega y copias completas de los datos
+entrega/
 
 # memoria local de MemPalace (no es del proyecto)
 entities.json

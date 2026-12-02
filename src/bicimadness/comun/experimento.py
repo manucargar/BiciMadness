@@ -5,7 +5,7 @@ Cada algoritmo (rna/, ridge/, lstm/...) solo tiene que dar una función
 (en modo multivariante, y y predict(X) tienen una columna por estación)
 y llamar a ejecutar(). Aquí se hace todo lo demás: leer el CSV, construir las entradas (ventana +
 variables; en modo global la estación NO entra, para que el modelo valga para cualquier estación,
-salvo con --con-id-estacion), recorrer los bloques de la sliding window,
+sin identificador de estación), recorrer los bloques de la sliding window,
 medir tiempos, calcular métricas y guardar los resultados en results/<algoritmo>/<fecha>_<nombre>/.
 
 Ficheros de cada ejecución:
@@ -40,54 +40,35 @@ COMUNES = {"datos", "modo", "con_id_estacion", "variables", "meteo", "ventana", 
 
 
 def argumentos(descripcion, multivariante=False):
-    """Parser con los argumentos comunes; cada algoritmo le añade los suyos.
-
-    multivariante=True añade --modo multivariante (y lo pone por defecto): un modelo que recibe el historial
-    de TODAS las estaciones a la vez y da una predicción por estación. Solo para algoritmos que lo soportan."""
-    p = argparse.ArgumentParser(description=descripcion, formatter_class=argparse.RawDescriptionHelpFormatter)
+    """Datos y cuatro opciones; el resto conserva la configuración del proyecto."""
+    p = argparse.ArgumentParser(description=descripcion, allow_abbrev=False,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("datos", nargs="?", default="sel60",
                    help=f"CSV de salidas por hora: {', '.join(D.ALIAS)} o una ruta (por defecto sel60)")
     modos = ["global", "estacion"] + (["multivariante"] if multivariante else [])
-    defecto = "multivariante" if multivariante else "global"
-    p.add_argument("--modo", choices=modos, default=defecto,
-                   help="global = un modelo para todas las estaciones (no sabe qué estación es: vale para cualquiera); "
-                        "estacion = un modelo por estación"
-                        + ("; multivariante = un modelo que ve el historial de todas las estaciones a la vez "
-                           "y da todas las predicciones (la estación es su posición, sin one-hot)" if multivariante else "")
-                        + f" (por defecto {defecto})")
-    p.add_argument("--con-id-estacion", action="store_true",
-                   help="en modo global, meter la estación en one-hot (solo para comparar: el modelo queda atado a "
-                        "las estaciones del entrenamiento; por defecto no se mete)")
-    p.add_argument("--variables", default="todas",
-                   help="variables de la hora a predecir separadas por comas, 'todas' o 'ninguna' "
-                        f"(solo el historial). Disponibles: {', '.join(D.VARIABLES)}")
-    p.add_argument("--meteo", choices=["actual", "anterior"], default="actual",
-                   help="actual = meteorología de la hora que se predice (pronóstico perfecto); "
-                        "anterior = la de la hora anterior, ya observada (por defecto actual)")
-    p.add_argument("--ventana", type=int, default=24, help=f"horas anteriores que entran al modelo (1-{D.MAX_VENTANA})")
-    p.add_argument("--semanas", type=int, default=52, help=f"semanas de entrenamiento en cada bloque (1-{D.MAX_SEMANAS})")
-    p.add_argument("--nombre", help="nombre del estudio (por defecto el del CSV; si se repite se añade _1, _2...)")
-    p.add_argument("--semilla", type=int, default=0)
+    p.add_argument("--modo", choices=modos, default="multivariante" if multivariante else "global",
+                   help="global: modelo compartido; estacion: uno por estación; "
+                        "multivariante (LSTM): todas las estaciones a la vez")
+    p.add_argument("--ventana", type=int, default=24,
+                   help=f"horas anteriores utilizadas (1-{D.MAX_VENTANA}; por defecto 24)")
+    p.add_argument("--semanas", type=int, default=52,
+                   help=f"semanas de entrenamiento (1-{D.MAX_SEMANAS}; por defecto 52)")
     p.add_argument("--jobs", type=int,
-                   help="bloques en paralelo (por defecto 2 en modo global, que ocupa memoria, y todos los núcleos por estación)")
-    p.add_argument("--hasta", help="solo los bloques de test que empiezan antes de esta fecha (AAAA-MM-DD)")
-    p.add_argument("--carpeta", help="guarda en esta carpeta en vez de results/<algoritmo>/<fecha>_<nombre>")
+                   help="procesos en paralelo; si se omite, se conserva el valor del modelo y modo")
+    p.add_argument("--variables", default="todas",
+                   help="todas, calendario, meteorologia, ninguna o lista separada por comas")
+    p.add_argument("--meteo", choices=["actual", "anterior"], default="actual",
+                   help="meteorología de la hora objetivo (actual) o de la hora anterior")
+    p.set_defaults(con_id_estacion=False, variables="todas", meteo="actual", nombre=None,
+                   semilla=0, hasta=None, carpeta=None, validacion="cronologica", validacion_h=168)
     return p
-
-
-def opciones_validacion(p):
-    """Validación temporal compartida por RNA, LSTM y gradient boosting."""
-    p.add_argument("--validacion", choices=["cronologica"], default="cronologica",
-                   help="validación temporal al final del entrenamiento de cada estación")
-    p.add_argument("--validacion-h", type=int, default=168,
-                   help="últimas horas reservadas para validación (168 = una semana)")
 
 
 def validacion_cronologica(n_filas, args):
     """Reserva el final de cada estación; en multivariante hay una fila por hora."""
     n_tr = args.semanas * 7 * 24
     if not 1 <= args.validacion_h < n_tr:
-        raise ValueError("--validacion-h debe ser al menos 1 y menor que las horas de entrenamiento")
+        raise ValueError("la validación debe ocupar al menos 1 hora y menos que el entrenamiento")
     if n_filas == 0 or n_filas % n_tr:
         raise ValueError("las filas deben contener bloques completos de entrenamiento por estación")
     return (np.arange(n_filas) % n_tr) >= n_tr - args.validacion_h
@@ -99,8 +80,16 @@ def _validar(args):
     if not 1 <= args.semanas <= D.MAX_SEMANAS:
         raise SystemExit(f"--semanas debe estar entre 1 y {D.MAX_SEMANAS}")
     if hasattr(args, "validacion_h") and not 1 <= args.validacion_h < args.semanas * 7 * 24:
-        raise SystemExit("--validacion-h debe ser al menos 1 y menor que las horas de entrenamiento")
-    nombres = {"todas": list(D.VARIABLES), "ninguna": []}.get(args.variables, args.variables.split(","))
+        raise SystemExit("la validación debe ocupar al menos 1 hora y menos que el entrenamiento")
+    grupos = {
+        "todas": list(D.VARIABLES),
+        "calendario": ["hora", "dia_semana", "mes", "festivo"],
+        "meteorologia": ["temperatura", "precipitacion"],
+        "ninguna": [],
+    }
+    nombres = grupos.get(args.variables, args.variables.split(","))
+    if len(nombres) != len(set(nombres)):
+        raise SystemExit("no se pueden repetir variables")
     for n in set(nombres) - set(D.VARIABLES):
         raise SystemExit(f"variable desconocida '{n}'. Disponibles: {', '.join(D.VARIABLES)}")
     args.lista_variables = nombres

@@ -1,4 +1,4 @@
-# RNA global de ejemplo: sel60
+# RNA global de ejemplo: selección inicial o filtrada
 
 Un modelo compartido por las 60 estaciones, con capas ocultas de 64 y 32 neuronas.
 Recibe las últimas 24 horas de salidas de una estación, el calendario y la meteorología
@@ -9,15 +9,15 @@ y calcular todas las métricas. La red guardada conserva su salida decimal origi
 
 ## Modelo entrenado
 
-- Objetivos de entrenamiento: desde **2021-01-02 01:00** hasta **2022-01-02 00:00**,
-  ambos incluidos: 365 días, 8.760 horas y 525.600 ejemplos entre las 60 estaciones.
+- Objetivos de entrenamiento: desde **2021-01-02 01:00** hasta **2022-01-01 00:00**,
+  ambos incluidos: 52 semanas, 8.736 horas y 524.160 ejemplos entre las 60 estaciones.
 - El primer día disponible se reserva para construir las primeras ventanas de 24 horas.
-- Se reutiliza el entrenamiento del proyecto, incluida su validación interna aleatoria
-  del 10 % para parada temprana. Esa validación solo utiliza el periodo de entrenamiento.
-- Evaluación externa: **2022-01-02 01:00 → 2022-02-02 01:00**, extremo final excluido.
+- Se reutiliza el entrenamiento del proyecto: las últimas 168 horas de cada estación
+  se reservan para validación cronológica y parada temprana. No se usa el test para parar.
+- Evaluación externa: **2022-01-01 01:00 → 2022-02-01 01:00**, extremo final excluido.
 - `modelo.joblib` contiene la red, el escalado y la configuración. `config.json` permite
   consultar los detalles y la duración del entrenamiento.
-- `evaluacion_mes/predicciones.csv` contiene las predicciones y valores reales;
+- Si se añade `--evaluar-mes`, `evaluacion_mes/predicciones.csv` contiene las predicciones y valores reales;
   `evaluacion_mes/resumen.json`, MAE, RMSE y R² globales y de la referencia «misma hora de ayer».
   Estas métricas se calculan agrupando las observaciones; RMSE y R² no son las medias
   de métricas por estación/bloque de los estudios anteriores.
@@ -41,13 +41,23 @@ Desde la raíz del proyecto, con el entorno y los datos locales:
 .venv/bin/python modeloejemplo/rna/ejemplo.py predecir --fecha "2022-01-15 18:00"
 ```
 
-Solo introduces la fecha. El script recupera las 24 horas **reales** anteriores, el
+Para la selección filtrada, puedes introducir también la meteorología prevista para la hora objetivo:
+
+```bash
+.venv/bin/python modeloejemplo/rna/ejemplo.py predecir --datos sel60_filtrada --fecha "2022-01-15 18:00" --temperatura 4.8 --precipitacion 0
+```
+
+El script recupera las 24 horas **reales** anteriores, el
 calendario (hora, día de semana, mes y festivo) y la temperatura y precipitación
-registradas de la hora objetivo. Muestra las 60 predicciones junto al valor real y
+introducidas. Si omites los dos argumentos meteorológicos, utiliza los valores
+registrados de la hora objetivo. Los dos argumentos deben indicarse juntos y solo
+se admiten para una consulta de una hora. En este ejemplo histórico, 4,8 °C y 0 mm
+coinciden con lo observado; no son un pronóstico meteorológico archivado.
+Muestra las 60 predicciones junto al valor real y
 guarda los resultados en `consultas/`, en una carpeta identificada por el intervalo.
 Repetir la misma consulta reemplaza sus informes.
 
-Se admiten objetivos desde **2022-01-02 01:00** hasta **2023-02-18 04:00**, siempre
+Se admiten objetivos posteriores al final del entrenamiento del modelo elegido hasta **2023-02-18 04:00**, siempre
 que los ficheros originales sigan disponibles. Se rechazan las horas del entrenamiento.
 Las fechas usan las etiquetas horarias de los CSV del proyecto.
 
@@ -73,7 +83,7 @@ meteorológico. No consulta servicios externos.
 .venv/bin/python modeloejemplo/rna/ejemplo.py entrenar
 ```
 
-Reemplaza el modelo de ejemplo y su evaluación mensual. Requiere las dependencias del
+Reemplaza el modelo de ejemplo de la selección inicial. La evaluación mensual es opcional con `--evaluar-mes`. Requiere las dependencias del
 proyecto y los CSV de sel60 y meteorología. Los artefactos generados se conservan localmente
 y no se versionan. Los scripts de experimentos y sus resultados permanecen independientes.
 
@@ -82,3 +92,30 @@ y no se versionan. Los scripts de experimentos y sus resultados permanecen indep
 ```bash
 .venv/bin/python -m unittest discover -s modeloejemplo/rna -p 'test_*.py'
 ```
+
+## Demostración con las 60 estaciones filtradas
+
+La presentación usa `sel60_filtrada`. Su RNA se guarda en `sel60_filtrada/modelo.joblib`,
+sin reemplazar el modelo de la selección inicial. Se entrena con las **52 semanas del
+primer bloque de evaluación**: 51 para ajustar y la última para validar. Usa la misma
+arquitectura 64–32, semilla 0, pérdida cuadrática y meteorología observada de la hora
+objetivo que la RNA global de la comparación. El primer bloque de test comienza el
+**7 de enero de 2022 a las 01:00**; la consulta del vídeo cae dentro de ese bloque.
+
+```bash
+.venv/bin/python modeloejemplo/rna/mostrar_ventana.py --estacion 43 --fecha "2022-01-15 18:00"
+.venv/bin/python modeloejemplo/rna/ejemplo.py entrenar --datos sel60_filtrada
+.venv/bin/python modeloejemplo/rna/ejemplo.py predecir --datos sel60_filtrada --fecha "2022-01-15 18:00" --temperatura 4.8 --precipitacion 0
+```
+
+`mostrar_ventana.py` presenta un ejemplo real con 24 salidas previas y 46 variables
+de calendario y meteorología. Las salidas de la hora objetivo quedan separadas como
+respuesta. `entrenar` guarda el modelo sin calcular una evaluación mensual adicional.
+Para calcularla después del entrenamiento, se puede añadir `--evaluar-mes`.
+
+La consulta queda en `sel60_filtrada/consultas/20220115_1800_20220115_1900/`.
+En esa hora, con las predicciones redondeadas para mostrarlas como bicis enteras,
+el MAE es **0,9833** y la referencia «misma hora de ayer» obtiene **1,3167**.
+Son métricas de una única hora; la comparación de los 29 bloques utiliza predicciones
+continuas y promedia métricas por estación y bloque. Los pesos guardados se generan
+localmente y no se versionan; ejecutar `entrenar` los vuelve a crear.

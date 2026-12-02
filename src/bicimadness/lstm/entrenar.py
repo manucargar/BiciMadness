@@ -1,27 +1,14 @@
-"""LSTM para predecir las salidas de la hora siguiente en cada estación de BiciMAD (modelo de Manu).
+"""LSTM para predecir las salidas de la hora siguiente.
 
-Por defecto es multivariante, como el LSTM de Manu (antiguo/lstm_manu/modelo_lstm_60.py): en cada una de las
-N horas anteriores entra un vector con las salidas de TODAS las estaciones; el último estado de la LSTM se
-junta con las variables de la hora a predecir (calendario y meteorología) y una cabeza densa
-(oculta -> ReLU -> dropout -> una salida por estación) da todas las predicciones a la vez. La estación no
-entra en one-hot: cada una tiene su posición en la entrada y su neurona de salida. Así la red puede usar lo
-que pasa en las demás estaciones, pero solo sirve para el conjunto de estaciones con el que se entrena.
+Por defecto es multivariante: recibe el historial de todas las estaciones y
+predice una salida por estación. También admite global y estacion.
+Estado de 64, una capa, dropout 0,1, AdamW (lr 1e-3, weight decay 1e-5),
+pérdida L1, lotes de 256, hasta 30 épocas y paciencia 5. La última semana
+se reserva para validación cronológica. Escalado por estación en multivariante.
 
-Con --modo global o --modo estacion cada fila es una sola estación (secuencia de su propio historial), como
-la RNA y Ridge: global = un modelo compartido que no sabe qué estación es (vale para cualquiera; con
---con-id-estacion se le da en one-hot); estacion = un modelo por estación.
-
-Ajustes de Manu: estado de 64, 1 capa, dropout 0,1, AdamW (lr 1e-3, weight decay 1e-5), pérdida L1 (MAE),
-lotes de 256, hasta 30 épocas con paciencia 5, recorte del gradiente a 1, validación con la última semana
-del entrenamiento (cronológica) y, en multivariante, normalización por estación.
-Mismos bloques, métricas y ficheros que el resto (comun/experimento.py):
-  python src/bicimadness/comparar_algoritmos.py
-
-Uso (por defecto: sel60, multivariante, todas las variables, ventana 24 h, 52 semanas):
-  python src/bicimadness/lstm/entrenar.py
-  python src/bicimadness/lstm/entrenar.py sel60 --modo global
-  python src/bicimadness/lstm/entrenar.py sel60 --modo estacion
-  python src/bicimadness/lstm/entrenar.py sel60 --oculta 32 --epocas 10 --hasta 2022-03-01
+Uso:
+  python src/bicimadness/lstm/entrenar.py sel60_filtrada
+  python src/bicimadness/lstm/entrenar.py sel60_filtrada --modo multivariante --ventana 48 --semanas 26 --jobs 1
 """
 import os
 import sys
@@ -34,7 +21,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from torch import nn  # noqa: E402
 
-from bicimadness.comun.experimento import argumentos, ejecutar, opciones_validacion, validacion_cronologica  # noqa: E402
+from bicimadness.comun.experimento import argumentos, ejecutar, validacion_cronologica  # noqa: E402
 
 # En la GPU del Mac (mps) la LSTM se queda sin memoria con 8 GB: CPU por defecto (LSTM_DISPOSITIVO=mps para probar)
 DISPOSITIVO = os.environ.get("LSTM_DISPOSITIVO", "cpu")
@@ -132,18 +119,9 @@ def entrenar(X, y, args):
 
 def main():
     p = argumentos(__doc__, multivariante=True)
-    p.add_argument("--oculta", type=int, default=64, help="tamaño del estado de la LSTM y de la capa densa (64)")
-    p.add_argument("--capas", type=int, default=1, help="capas de LSTM apiladas (1)")
-    p.add_argument("--dropout", type=float, default=0.1, help="dropout de la cabeza (y entre capas LSTM si hay varias)")
-    p.add_argument("--epocas", type=int, default=30, help="épocas máximas (30)")
-    p.add_argument("--paciencia", type=int, default=5, help="para si estas épocas seguidas no mejoran la validación (5)")
-    p.add_argument("--lote", type=int, default=256, help="ejemplos por paso de entrenamiento (256)")
-    p.add_argument("--lr", type=float, default=1e-3, help="tasa de aprendizaje de AdamW")
-    p.add_argument("--weight-decay", type=float, default=1e-5, help="weight decay de AdamW")
-    opciones_validacion(p)
+    p.set_defaults(oculta=64, capas=1, dropout=0.1, epocas=30, paciencia=5,
+                   lote=256, lr=1e-3, weight_decay=1e-5)
     args = p.parse_args()
-    if args.epocas < 1:
-        p.error("--epocas debe ser al menos 1")
     if args.jobs is None and args.modo == "global":
         args.jobs = 1  # un bloque cada vez, usando todos los núcleos
     ejecutar("lstm", args, entrenar)
