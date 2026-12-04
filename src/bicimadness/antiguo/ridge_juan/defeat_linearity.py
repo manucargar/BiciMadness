@@ -31,13 +31,14 @@ from joblib import Parallel, delayed
 from scipy.stats import ttest_rel
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.neural_network import MLPRegressor
+from sklearn.linear_model import RidgeCV
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 RAIZ = Path(__file__).resolve().parents[2]
 DATOS = RAIZ / "data" / "processed" / "salidas_por_hora_sel60.csv"
 METEO = RAIZ / "data" / "raw" / "meteo_horario.csv"
-RESULTADOS = RAIZ / "results" / "selected_60"
+RESULTADOS = RAIZ / "results" / "selected_60_linearity_test"
 # atributos que se pueden meter en la red (de la hora a predecir)
 ATRIBUTOS = {
     "hora": "hora del día, nominal (24 columnas 0/1)",
@@ -133,7 +134,7 @@ def anotar(filas, errores_hora, config, est, k, real, pred, horas_te):
 
 
 def evaluar_estacion(est, y, cals, horas):
-    """Una red por estación, y la referencia sencilla."""
+    """Comparación de RNA contra Ridge con el fin de determinar si la linealidad aporta"""
     filas, errores_hora = [], defaultdict(list)  # (config, hora) -> errores absolutos
     for k, s in folds(len(y)):
         te = np.arange(s, s + TEST_H)
@@ -146,8 +147,19 @@ def evaluar_estacion(est, y, cals, horas):
                 for sufijo, cal in cals.items():
                     Xtr, ytr = ventana(y, cal, n, tr)
                     Xte, _ = ventana(y, cal, n, te)
+                    # RNA de Alfredo (de ./model_selected60.py)
                     rna = make_pipeline(StandardScaler(), MLPRegressor(
-                        hidden_layer_sizes=OCULTAS, early_stopping=True, max_iter=500, random_state=0))
+                       hidden_layer_sizes=OCULTAS, early_stopping=True, max_iter=500, random_state=0))
+
+                    # modelo lineal con las mismas entradas que la RNA de Alfredo, si iguala a la RNA, no linealidad no aporta.
+                    ridge = make_pipeline(StandardScaler(),
+                                          RidgeCV(
+                                              alphas=np.logspace(-2, 3, 6)
+                                              )
+                                          )
+                    pred = np.clip(ridge.fit(Xtr, ytr).predict(Xte), 0, None)
+                    anotar(filas, errores_hora, f"ridge_{n}h_{semanas}sem{sufijo}", est, k, y[te], pred, horas[te])
+
                     pred = np.clip(rna.fit(Xtr, ytr).predict(Xte), 0, None)  # no hay salidas negativas
                     anotar(filas, errores_hora, f"rna_{n}h_{semanas}sem{sufijo}", est, k, y[te], pred, horas[te])
     return filas, errores_hora

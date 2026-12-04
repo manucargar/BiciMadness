@@ -1,127 +1,113 @@
-# BiciMadness
+# BiciMadness · Entrega funcional del 27 de noviembre de 2026
 
-Proyecto de la práctica final de **Inteligencia Artificial en las Organizaciones**
-(UC3M, curso 2026/27). Estudia la predicción de las salidas de bicicletas por estación
-de BiciMAD para anticipar la demanda y ayudar a planificar la redistribución de bicicletas.
+El proyecto predice las salidas de bicicletas por estación y hora con RNA, Gradient Boosting y LSTM. La entrega contiene `requirements.txt`, `src/`, `data/` y este README. Incluye los CSV procesados de las 60 estaciones filtradas, calendario, meteorología y tres modelos entrenados. Los viajes raw de BiciMAD se obtienen por separado porque ocupan más de 2 GB.
 
-El objetivo de cada modelo es estimar cuántas bicicletas saldrán de una estación durante
-la hora siguiente. Para ello, se convierten los viajes históricos de la EMT en series
-horarias y se entrenan perceptrones multicapa (MLP) con ventanas de las horas anteriores
-y variables de calendario. La evaluación respeta el orden temporal mediante validación
-de ventana deslizante (*sliding window*) y compara los resultados con una referencia que
-repite las salidas de la misma hora del día anterior.
+## Instalación
 
-## Estructura
-
-```text
-.
-├── data/
-│   ├── raw/                 # Viajes originales, calendario y meteorología
-│   └── processed/           # Series horarias y estaciones seleccionadas
-├── docs/                    # Propuesta y presentación del proyecto
-├── results/                 # Resultados generados (no versionados)
-├── src/bicimadness/
-│   ├── preprocess.py        # Viajes brutos → serie horaria de las top 50
-│   ├── model_per_station.py # Una red neuronal independiente por estación
-│   ├── model_selected60.py  # Modelos para las 60 estaciones seleccionadas
-│   └── analyze_groups.py    # Métricas agrupadas de las estaciones seleccionadas
-└── requirements.txt
-```
-
-Los detalles de la propuesta inicial y la presentación se encuentran en
-[docs/propuesta.pdf](docs/propuesta.pdf) y [docs/presentacion.pptx](docs/presentacion.pptx).
-
-## Modelos disponibles
-
-| Ejecución | Datos y enfoque | Variables |
-|---|---|---|
-| `model_per_station.py` | Top 50 estaciones por volumen de salidas; una red por estación | Salidas recientes, hora, día de la semana, mes y festivo |
-| `model_selected60.py` | 60 estaciones seleccionadas; por defecto, una red global compartida entre estaciones | Salidas recientes, calendario, temperatura y precipitación |
-
-El segundo programa también permite comparar redes individuales y globales
-(`--modelo estacion global`), distintas ventanas, periodos de entrenamiento y conjuntos de atributos.
-Ambos programas calculan MAE, RMSE y R², el test pareado de MAE entre configuraciones y
-errores por hora y por estación. El análisis opcional `analyze_groups.py` resume los errores
-por grupo de estaciones (demanda, ubicación y dificultad).
-
-## Requisitos e instalación
-
-Se requiere Python 3.10 o superior. Desde la raíz del repositorio:
+Usar Python 3.10 o 3.11. Desde la carpeta que contiene este README:
 
 ```bash
-python -m venv .venv
-# Windows (PowerShell)
-.venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-## Ejecución
+En Windows PowerShell, las dos primeras órdenes son `py -m venv .venv` y `.venv\Scripts\Activate.ps1`. Las dependencias son NumPy 2.2.6, scikit-learn 1.7.2, SciPy 1.15.3, Joblib 1.6.0, PyTorch >=2.2 y tzdata. No se necesitan credenciales ni GPU.
 
-Ejecuta los comandos desde la raíz del repositorio. Los datos procesados para ambos
-experimentos ya están en `data/processed`, así que no hace falta regenerarlos para entrenar.
+## Comprobar los modelos ya entrenados
 
-```bash
-# Top 50: red por estación, ventana de 24 horas y 52 semanas de entrenamiento
-python src/bicimadness/model_per_station.py
-
-# Comparar ventanas de 24/48 horas y 26/52 semanas
-python src/bicimadness/model_per_station.py --ventanas 24 48 --semanas 26 52
-
-# 60 estaciones: red global con calendario y meteorología
-python src/bicimadness/model_selected60.py
-
-# Comparar una red por estación y una red global
-python src/bicimadness/model_selected60.py --modelo estacion global
-
-# Resumir por grupos las métricas de la última ejecución de 60 estaciones
-python src/bicimadness/analyze_groups.py
-```
-
-Los resultados se guardan, respectivamente, en `results/per_station/` y
-`results/selected_60/`. Las ejecuciones vuelven a generar los ficheros de salida de su
-carpeta. `analyze_groups.py` lee `results/selected_60/error_por_estacion.csv` y escribe
-`errores_por_grupo.csv` en esa misma carpeta. Se puede seleccionar otra carpeta con
-`--resultados RUTA`; las rutas relativas se interpretan desde la raíz del repositorio.
-
-## Regenerar los datos top 50
-
-El preprocesado combina los ficheros mensuales originales de BiciMAD con el calendario
-laboral de Madrid. Los viajes originales se descargan del
-[portal de datos abiertos del Ayuntamiento de Madrid](https://datos.madrid.es/dataset/900034-0-bicimad-viajes-estaciones)
-y deben colocarse en:
-
-```text
-data/raw/bicimad_2021/
-data/raw/bicimad_2022/
-data/raw/bicimad_2023/
-```
-
-Los datos originales ocupan varios gigabytes y no se incluyen en el repositorio. Con las
-carpetas anteriores disponibles, ejecuta:
+Los modelos de `src/bicimadness/modelos_entrenados/` se pueden consultar sin descargar los viajes raw:
 
 ```bash
-python src/bicimadness/preprocess.py
+python src/bicimadness/modelos_entrenados/consultar.py rna "2022-01-15 18:00"
+python src/bicimadness/modelos_entrenados/consultar.py gradient_boosting "2022-01-15 18:00"
+python src/bicimadness/modelos_entrenados/consultar.py lstm "2022-01-15 18:00"
 ```
 
-El script escribe `salidas_por_hora_top50.csv` y `estaciones_top50.csv` en
-`data/processed/`. Solo cuenta viajes de al menos dos minutos; convierte a hora local de
-Madrid los JSON de enero a mayo de 2021, que están en UTC. El calendario laboral procede
-de `data/raw/calendario_laboral.csv`. El periodo disponible por estación abarca del
-1 de enero de 2021 al 18 de febrero de 2023.
+Cada orden muestra 60 predicciones con tres decimales y las salidas reales de esa hora. Además, guarda un informe Markdown en `results/consultas/<algoritmo>/<modo>_v<ventana>_s<semanas>/`. El informe contiene la configuración, la fecha consultada, las predicciones y los errores por estación, junto con el MAE y el RMSE de esa hora. Cada consulta crea un archivo nuevo y muestra su ruta al terminar. Con la configuración original se utilizan las 24 horas reales anteriores y la meteorología observada de la hora objetivo. Es una consulta histórica, sin conexión a BiciMAD en directo.
 
-## Datos
+Los tres modelos se entrenaron con 52 semanas anteriores al primer bloque de prueba: desde el 8 de enero de 2021 a las 01:00 hasta el 7 de enero de 2022 a las 01:00 (fin excluido). Las primeras 51 semanas ajustan el modelo y la última sirve para validación. RNA y Gradient Boosting usan el modo global; LSTM usa el multivariante. Sus archivos `.joblib` y sus configuraciones `.json` están en la misma carpeta.
 
-- `data/processed/salidas_por_hora_top50.csv`: salidas horarias de las 50 estaciones con
-  más viajes.
-- `data/processed/salidas_por_hora_sel60.csv`: salidas horarias de las 60 estaciones
-  seleccionadas para el experimento global.
-- `data/processed/estaciones_seleccionadas.csv`: selección y grupos usados para el análisis
-  de errores.
-- `data/raw/meteo_horario.csv`: temperatura y precipitación horarias usadas por el modelo
-  de 60 estaciones.
-- `data/raw/Clima2021_horaria.csv`, `Clima2022_horaria.csv` y `Clima2023_horaria.csv`:
-  ficheros meteorológicos de origen.
+Para regenerar los tres modelos guardados desde los CSV procesados incluidos:
 
-El preprocesado incluido regenera la serie top 50. La serie de 60 estaciones y su selección
-son entradas preparadas del experimento y no se generan con ese script.
+```bash
+python src/bicimadness/modelos_entrenados/entrenar.py
+```
+
+También se puede entrenar un algoritmo concreto y elegir el modo, las horas anteriores y las semanas de entrenamiento:
+
+```bash
+python src/bicimadness/modelos_entrenados/entrenar.py rna --modo estacion --ventana 48 --semanas 26
+python src/bicimadness/modelos_entrenados/entrenar.py gradient_boosting --modo global --ventana 72 --semanas 13
+python src/bicimadness/modelos_entrenados/entrenar.py lstm --modo multivariante --ventana 48 --semanas 26
+```
+
+Omitir el algoritmo entrena los tres con las opciones indicadas; si se omite `--modo`, RNA y Gradient Boosting usan `global` y LSTM usa `multivariante`. Los modos `global` y `estacion` sirven para los tres algoritmos; `multivariante` solo para LSTM. `--ventana` admite de 1 a 168 horas y `--semanas` de 2 a 52 semanas, incluida la semana final de validación. Se pueden repetir estos comandos con distintas combinaciones: cada una se guarda en `src/bicimadness/modelos_entrenados/<algoritmo>/<modo>_v<ventana>_s<semanas>/` con `modelo.joblib` y `config.json`. La combinación original (24 horas, 52 semanas y modo predeterminado) conserva los archivos `<algoritmo>.joblib` y `<algoritmo>.json` y se sobrescribe si se vuelve a entrenar.
+
+Para consultar una configuración nueva, usar las mismas opciones:
+
+```bash
+python src/bicimadness/modelos_entrenados/consultar.py rna "2022-01-15 18:00" --modo estacion --ventana 48 --semanas 26
+```
+
+La consulta requiere que la combinación ya esté entrenada. Los archivos `.joblib` deben cargarse con las dependencias indicadas y solo desde esta entrega de confianza.
+
+## Entrenar y evaluar cada algoritmo
+
+Los datos procesados incluidos permiten entrenar directamente, sin ejecutar el preprocesamiento. Indicar siempre `sel60_filtrada`:
+
+```bash
+python src/bicimadness/rna/entrenar.py sel60_filtrada --modo global --ventana 24 --semanas 52 --jobs 1
+python src/bicimadness/gradient_boosting/entrenar.py sel60_filtrada --modo global --ventana 24 --semanas 52 --jobs 1
+python src/bicimadness/lstm/entrenar.py sel60_filtrada --modo multivariante --ventana 24 --semanas 52 --jobs 1
+```
+
+El argumento de datos y las opciones `--modo`, `--ventana`, `--semanas`, `--jobs`, `--variables` y `--meteo` son las entradas de los scripts de entrenamiento. Por defecto se usan todas las variables y la meteorología observada de la hora objetivo. `--variables` acepta `todas`, `calendario` (hora, día, mes y festivo), `meteorologia` (temperatura y precipitación), `ninguna` o una lista separada por comas. `--meteo anterior` desplaza la meteorología a la hora previa, conocida al predecir; no tiene efecto cuando se excluyen las variables meteorológicas. Semilla 0 y validación cronológica de una semana quedan fijadas en el código. RNA y Gradient Boosting admiten `global` o `estacion`; LSTM admite además `multivariante`.
+
+Cada orden entrena un modelo nuevo para cada uno de los 29 bloques de prueba y crea informes en `results/<algoritmo>/.../`. Consultar `resumen.csv`, `error_por_hora.csv` y `errores_por_grupo.csv`. Los MAE históricos de referencia con 52 semanas y 24 horas son aproximadamente 0,9824 (RNA), 0,9896 (Gradient Boosting) y 0,9014 (LSTM); pueden variar con versiones y hardware. Son promedios por estación y bloque con predicciones continuas. Los tres modelos guardados de la sección anterior corresponden solo al primer año de entrenamiento, no a los 29 bloques.
+
+Para repetir el estudio de longitudes, probar `--semanas` 4, 13, 26 y 52 con `--ventana 24`. Después fijar `--semanas 52` y probar `--ventana` 24, 48, 72, 96, 120, 144 y 168. Las ejecuciones completas pueden tardar bastante. La meteorología observada en la hora objetivo equivale a disponer de un pronóstico perfecto; los resultados con pronósticos reales podrían ser diferentes.
+
+## Ablación de calendario y meteorología
+
+Con la misma selección filtrada, ventana y bloques de test, se pueden evaluar las cuatro combinaciones de variables exógenas con la RNA global:
+
+```bash
+python src/bicimadness/rna/entrenar.py sel60_filtrada --modo global --ventana 24 --semanas 52 --jobs 4 --variables todas
+python src/bicimadness/rna/entrenar.py sel60_filtrada --modo global --ventana 24 --semanas 52 --jobs 4 --variables calendario
+python src/bicimadness/rna/entrenar.py sel60_filtrada --modo global --ventana 24 --semanas 52 --jobs 4 --variables meteorologia
+python src/bicimadness/rna/entrenar.py sel60_filtrada --modo global --ventana 24 --semanas 52 --jobs 4 --variables ninguna
+```
+
+`calendario` incluye hora, día de semana, mes y festivo; `meteorologia` incluye temperatura y precipitación observadas de la hora objetivo. El historial de salidas permanece en las cuatro configuraciones. Para una comparación más cercana a una predicción futura, repetir `--variables todas --meteo anterior`. Los informes registran la configuración exacta y los 29 bloques. `docs/comparar_ttest.py` compara dos o más carpetas de ejecución mediante t-test pareado sobre el MAE medio de cada bloque temporal y corrige los p-valores con Holm; sus resultados son exploratorios porque los periodos de entrenamiento de bloques vecinos se solapan.
+
+Los resultados de la ablación del 1 de diciembre están en `docs/analisis_ttest_y_ablacion_01dic.md`, con tabla y figura. Las cuatro ejecuciones se hicieron en el mismo entorno local (Python 3.12.2, scikit-learn 1.6.1, NumPy 1.26.4). La comparación principal de modelos del 26 de noviembre declara Python 3.12.10 y no registra la versión de scikit-learn; se informa por separado. La evidencia completa de ambas comparaciones está en `entrega/evidencia_ttest_ablacion_01dic.zip`.
+
+## Obtener los viajes raw y reconstruir los datos (opcional)
+
+| Año | Enlace de descarga | Carpeta de destino |
+|---|---|---|
+| 2021 | [Históricos BiciMAD 2021](https://datos.emtmadrid.es/dataset/historicos-de-bicimad-2017_2023/resource/dacfe7f3-63f8-47da-b45c-c9b9a19a920a) | `data/raw/bicimad_2021/` |
+| 2022 | [Históricos BiciMAD 2022](https://datos.emtmadrid.es/dataset/historicos-de-bicimad-2017_2023/resource/e8698669-6314-42ef-bf6e-ffd5bdd6cd53) | `data/raw/bicimad_2022/` |
+| 2023 | [Históricos BiciMAD 2023](https://datos.emtmadrid.es/dataset/historicos-de-bicimad-2017_2023/resource/9dcda7f1-3c0d-4eea-a59f-9cdb8062a586) | `data/raw/bicimad_2023/` |
+
+Crear esas tres carpetas si no existen. Descargar los meses desde enero de 2021 hasta febrero de 2023 y colocar cada archivo en la carpeta de su año. Para 2021, enero a mayo son `202101_movements.zip` hasta `202105_movements-json.zip`; de junio a diciembre son `trips_21_MM_Mes-csv.zip`. Para 2022 son los doce `trips_22_MM_Mes-csv.zip`; para 2023 solo enero y febrero, `trips_23_01_January-csv.zip` y `trips_23_02_February-csv.zip`. El script también acepta los CSV extraídos. Si están el CSV y el ZIP del mismo mes, usa solo el CSV. Los ZIP se leen directamente sin extraerlos a disco.
+
+Con los 26 meses colocados, ejecutar en este orden:
+
+```bash
+python src/bicimadness/preprocesamiento/preprocess.py
+python src/bicimadness/preprocesamiento/select_stations_filtered.py --jobs 1
+```
+
+`preprocess.py` crea `data/cache/estaciones_todas.csv`, `data/cache/salidas_todas.csv.gz` y `data/raw/meteo_horario.csv`. El calendario laboral y los archivos originales de meteorología ya vienen en la entrega. `select_stations_filtered.py` crea `data/processed/estaciones_seleccionadas_filtradas.csv` y `data/processed/salidas_por_hora_sel60_filtrada.csv`. Si falta la primera ronda de selección, la calcula automáticamente con una RNA por estación para unas 200 estaciones y 15 bloques; puede tardar bastante. Usa `--repetir` para recalcularla posteriormente. Después se pueden ejecutar los comandos de entrenamiento y consulta de las secciones anteriores.
+
+La reconstrucción se comprobó con los raw originales: produjo las mismas 60 estaciones, los mismos grupos y el mismo CSV horario. No se incluyen las cachés ni los resultados de ejecuciones anteriores.
+
+## Fuentes
+
+Viajes: portal de datos abiertos del Ayuntamiento de Madrid. Consultar las condiciones de reutilización de cada descarga antes de compartirla. Meteorología: Meteostat/AEMET, estación Madrid-Retiro 08222, con la atribución y condiciones CC BY-NC 4.0 indicadas en `preprocess.py`.
+
+## Uso de inteligencia artificial
+
+Hemos utilizado herramientas de IA como apoyo para organizar el proyecto, redactar y revisar la documentación, simplificar partes del código y detectar posibles errores. El grupo ha decidido qué cambios incorporar y es responsable del funcionamiento y los resultados presentados.
